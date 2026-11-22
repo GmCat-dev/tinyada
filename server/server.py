@@ -43,6 +43,7 @@ Privacy: no IP addresses stored (salted in-memory hashes for rate limits), delet
 SHA-256, visit counts are plain numbers per day. Data: TINY_DATA/tiny.db (SQLite). Expired links are deleted every minute.
 Dev mode (TINY_DEV_STATIC=<dist/tiny>): also serves the built site, for local tests.
 """
+import contextlib
 import hashlib
 import hmac
 import json
@@ -127,11 +128,18 @@ def sha(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+@contextlib.contextmanager
 def db():
     # autocommit: every change is saved before the reply goes out (writes are serialised by DB_LOCK)
+    # Always closes: `with sqlite3.connect() as c` only commits, and on Python 3.14 unclosed
+    # connections pile up until the 1024 open-file limit (Pawste went down, 2026-11-22).
     con = sqlite3.connect(str(DATA / "tiny.db"), timeout=10, isolation_level=None)
-    con.row_factory = sqlite3.Row
-    return con
+    try:
+        con.row_factory = sqlite3.Row
+        with con:
+            yield con
+    finally:
+        con.close()
 
 
 def init():
