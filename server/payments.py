@@ -44,7 +44,7 @@ class DropGmgm:
     def ready(self):
         return bool(self.secret)
 
-    def create(self, ref, usd):
+    def create(self, ref, usd, item="", return_url=""):
         pct = max(0, min(90, int(self.discount_pct() or 0)))
         pay_usd = round(usd * (100 - pct) / 100, 2)
         status, q = _call(self.api, self.secret, "POST", "/api/partner/quotes", {"ref": re.sub(r"[^A-Za-z0-9_-]", "", ref)[:64], "usd": pay_usd})
@@ -63,3 +63,65 @@ class DropGmgm:
         if code != 200:
             return None, ""
         return d.get("status"), str(d.get("tx") or "")[:100]
+
+
+class GmCatPay:
+    """GmCat Pay.
+
+    One order per purchase; the buyer pays on GmCat Pay's own checkout page in any coin it takes ($GMGM, ADA, Bitcoin,
+    USDC...), with GmCat Pay's per-coin discounts. TinyADA only keeps the order id and asks for its status.
+    cfg = {"url": server-side address, "public_url": shown to buyers, "key": site API key} (file in TINY_GMCATPAY_FILE).
+    """
+    name = "gmcat-pay"
+    HOURS = 72   # GmCat Pay keeps an order open this long
+
+    def __init__(self, cfg):
+        self.cfg = cfg or {}
+        self._coins = (0, [])
+
+    def ready(self):
+        return bool(self.cfg.get("url") and self.cfg.get("key"))
+
+    def coins(self):
+        """Coins and discounts GmCat Pay offers TinyADA (cached 5 minutes)."""
+        import time
+        if time.time() - self._coins[0] > 300:
+            code, d = _call(self.cfg["url"], "", "GET", "/api/coins?site=tiny")
+            if code == 200:
+                self._coins = (time.time(), d.get("coins") or [])
+        return self._coins[1]
+
+    def create(self, ref, usd, item="", return_url=""):
+        import time
+        body = {"amount": "%.2f" % usd, "currency": "USD", "ref": re.sub(r"[^A-Za-z0-9_:-]", "", ref)[:120], "item": str(item)[:140]}
+        if return_url:
+            body["return_url"] = return_url
+        code, o = _call(self.cfg["url"], self.cfg["key"], "POST", "/api/orders", body)
+        if code != 201 or not o.get("id") or not o.get("checkout_url"):
+            return None, "GmCat Pay can't be reached right now. Please try again in a few minutes."
+        disc = [c for c in self.coins() if c.get("discount_percent")]
+        note = "Pay in $GMGM, ADA, Bitcoin, USDC and more on GmCat Pay. Connect your wallet there or scan a QR code."
+        if disc:
+            note += " Cheaper with: " + ", ".join("%s (%d%% off)" % (c.get("symbol") or c["id"], c["discount_percent"]) for c in disc) + "."
+        url = o["checkout_url"]
+        pub = (self.cfg.get("public_url") or "").rstrip("/")
+        if pub:   # GmCat Pay may answer with its internal address; buyers get the public one
+            url = pub + "/o/" + o["id"]
+        opt = {"coin": "PAY", "label": "GmCat Pay", "checkout_url": url, "amount": "", "address": "", "uri": url, "discount": 0, "usd": usd, "note": note,
+               "discounts": [{"coin": c["id"], "label": c.get("symbol") or c["id"], "percent": c["discount_percent"]} for c in disc]}
+        return {"id": o["id"], "expires": int(time.time()) + self.HOURS * 3600, "options": [opt]}, None
+
+    def status(self, order_id):
+        code, d = _call(self.cfg["url"], self.cfg["key"], "GET", "/api/orders/" + urllib.request.quote(order_id, safe=""))
+        if code != 200:
+            return None, ""
+        st = d.get("status")
+        tx = ""
+        pay = d.get("payment") or {}
+        txs = pay.get("txs") or pay.get("tx") or []
+        if isinstance(txs, list) and txs:
+            tx = str(txs[0])
+        elif isinstance(txs, str):
+            tx = txs
+        # seen / part paid / needs the owner: not paid yet (only "paid" counts, as GmCat Pay's guide says)
+        return {"paid": "paid", "expired": "expired", "cancelled": "withdrawn"}.get(st, "open" if st else None), tx[:100]

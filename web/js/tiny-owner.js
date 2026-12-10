@@ -178,7 +178,7 @@
       var box = $("t-upgrade");
       box.hidden = false;
       var price = function (u) { return u.usd ? "$" + u.usd.toFixed(2) + " a year" : "Not on sale yet"; };
-      $("t-up-body").innerHTML = '<p class="small-print muted">No account needed. ' + (up.can_buy ? "Pay with $GMGM and save " + up.discount + "%. More coins are coming." : "Upgrades aren't on sale yet.") + "</p>" +
+      $("t-up-body").innerHTML = '<p class="small-print muted">No account needed. ' + (up.can_buy ? (up.pay === "gmcat-pay" ? "Pay with $GMGM, ADA, Bitcoin, USDC and more through GmCat Pay" + (up.discount ? " ($GMGM saves " + up.discount + "%)." : ".") : "Pay with $GMGM and save " + up.discount + "%. More coins are coming.") : "Upgrades aren't on sale yet.") + "</p>" +
         up.upgrades.map(function (u) {
           var locked = u.owner_only && !up.owner, active = u.until ? '<span class="chip live">On until ' + T.fmtDate(u.until) + "</span>" : "";
           var nameField = u.id === "name" && up.owner ? '<div class="t-input-row t-up-name"><span class="t-name-pre">@</span><input data-up-name maxlength="20" placeholder="yourname" autocapitalize="off" spellcheck="false" aria-label="Custom name"><button class="btn" type="button" data-up-check>Check</button></div><p class="small-print" data-up-name-res></p>' : "";

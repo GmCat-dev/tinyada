@@ -156,12 +156,16 @@
   T.payPanel = function (box, order, statusUrl, onDone) {
     var opts = order.options || [];
     box.innerHTML = '<div class="t-pay">' + opts.map(function (o, i) {
+      if (o.checkout_url) {   // GmCat Pay: one button; the buyer picks a coin and pays on GmCat Pay's checkout
+        return '<div class="t-pay-opt"><p><a class="btn primary" href="' + T.esc(o.checkout_url) + '" target="_blank" rel="noopener">Pay $' + Number(o.usd).toFixed(2) + ' with GmCat Pay</a></p>' +
+          '<p class="muted">' + T.esc(o.note || "") + "</p></div>";
+      }
       return '<div class="t-pay-opt"><p><b>' + T.esc(o.label) + "</b>" + (o.discount ? ' <span class="chip live">' + o.discount + "% off</span>" : "") + "</p>" +
         '<p class="muted">' + T.esc(o.note || "") + "</p>" +
         '<span class="field-label">Amount</span><code>' + T.esc(Number(o.amount).toLocaleString("en-US")) + " " + T.esc(o.label) + '</code><div><button class="btn" type="button" data-copy-amt="' + i + '">Copy amount</button></div>' +
         '<span class="field-label">To this address</span><code>' + T.esc(o.address) + '</code><div><button class="btn" type="button" data-copy-addr="' + i + '">Copy address</button></div></div>';
     }).join("") + '<p class="muted t-pay-status">Waiting for your payment… This updates by itself. The request is open until ' +
-      new Date(order.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".</p>" +
+      (order.expires * 1000 - Date.now() > 20 * 3600 * 1000 ? new Date(order.expires * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : new Date(order.expires * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })) + ".</p>" +
       (order.receipt ? '<p class="small-print"><a href="' + T.esc(order.receipt.replace(/^https?:\/\/[^/]+/, "")) + '" target="_blank" rel="noopener">Your private receipt</a> (bookmark it: it\'s the only record, there\'s no account)</p>' : "") + "</div>";
     box.onclick = function (ev) {
       var a = ev.target.closest("[data-copy-amt]"), b = ev.target.closest("[data-copy-addr]");

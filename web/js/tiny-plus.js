@@ -72,7 +72,7 @@
     var box = $("t-buy"), p = cfg.prices || {}, days = me.plus ? Math.ceil((me.plus_until - Date.now() / 1000) / 86400) : 0;
     if (me.plus && days > 30 && !(me.open_quotes || []).length) { box.hidden = true; return; }
     box.hidden = false;
-    var price = p.plus ? "$" + p.plus.toFixed(2) + " a year, paid in $GMGM" : "";
+    var gp = cfg.pay === "gmcat-pay", price = p.plus ? "$" + p.plus.toFixed(2) + " a year" + (gp ? "" : ", paid in $GMGM") : "";
     if (me.plus) {
       box.innerHTML = '<h2 class="panel-h">Your Plus ends in ' + days + " day" + (days === 1 ? "" : "s") + "</h2>" +
         '<p class="muted">After that your links stay up while people use them (deleted after ' + Math.round(me.inuse_days / 30) + " months without a visit), and custom names are kept for " + me.name_grace_days + " more days.</p>" +
@@ -84,7 +84,7 @@
          ["📺", "Stream overlay", "for OBS, Twitch and YouTube"], ["♾", "Permanent links", "kept while you have Plus"]]
           .map(function (f) { return '<li><span aria-hidden="true">' + f[0] + "</span><b>" + T.esc(f[1]) + "</b> " + T.esc(f[2]) + "</li>"; }).join("") + "</ul>" +
         (cfg.can_buy ? '<div class="tool-actions"><button class="btn primary" type="button" data-buy="plus">Get Plus: ' + T.esc(price) + "</button></div>" +
-          '<p class="small-print muted">Paid once in $GMGM for a year. It never renews by itself.</p>'
+          '<p class="small-print muted">' + (gp ? "Paid once for a year through GmCat Pay ($GMGM, ADA, Bitcoin, USDC and more" + (cfg.gmgm_discount ? "; $GMGM saves " + cfg.gmgm_discount + "%" : "") + "). It never renews by itself." : "Paid once in $GMGM for a year. It never renews by itself.") + "</p>"
           : '<p class="muted">' + (cfg.premium === "testing" ? "Plus is being tested and isn't on sale yet. Test accounts get Plus from GmCat." : "Plus isn't on sale yet. Check back soon.") + "</p>");
     }
   }
@@ -237,7 +237,7 @@
       if (!r.ok) { res.innerHTML = '<span class="t-bad">' + T.esc(r.data.error) + "</span>"; return; }
       if (!r.data.available) { res.innerHTML = '<span class="t-bad">' + T.esc(r.data.reason) + "</span>"; return; }
       var usd = r.data.usd || priceFor(q);
-      res.innerHTML = '<span class="t-ok">✓ @' + T.esc(q) + " is free.</span> " + (cfg.can_buy && usd ? '<button class="btn primary" type="button" data-buy="name" data-name="' + T.esc(q) + '">Get it: $' + usd.toFixed(2) + " a year in $GMGM</button>" :
+      res.innerHTML = '<span class="t-ok">✓ @' + T.esc(q) + " is free.</span> " + (cfg.can_buy && usd ? '<button class="btn primary" type="button" data-buy="name" data-name="' + T.esc(q) + '">Get it: $' + usd.toFixed(2) + " a year" + (cfg.pay === "gmcat-pay" ? "" : " in $GMGM") + "</button>" :
         '<span class="muted">Names can\'t be bought yet.</span>');
     });
   }

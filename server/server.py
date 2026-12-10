@@ -354,7 +354,27 @@ def discount_pct():
             return 0
 
 
-PAY = payments.DropGmgm(GMGM_API, GMGM_SECRET, discount_pct)
+def _gmpay_cfg():
+    path = os.environ.get("TINY_GMCATPAY_FILE")
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+# GmCat Pay when it's set up (every coin it takes, its own discounts); else the old $GMGM-only checker
+_GP = payments.GmCatPay(_gmpay_cfg())
+PAY = _GP if _GP.ready() else payments.DropGmgm(GMGM_API, GMGM_SECRET, discount_pct)
+
+
+def gmgm_off(s):
+    """The $GMGM discount buyers really get: GmCat Pay's own when it's the payment service, else TinyADA's setting."""
+    if PAY.name == "gmcat-pay":
+        return next((int(c.get("discount_percent") or 0) for c in PAY.coins() if c.get("id") == "GMGM"), 0)
+    return int(float(s["gmgm_discount"] or 0))
 
 
 def apply_edit(con, row, items, title, bio, avatar, socials, extra_sql="", extra_args=()):
@@ -508,7 +528,7 @@ def payments_once():
     if not PAY.ready():
         return
     with db() as con:
-        since = now() - 26 * 3600
+        since = now() - (74 if PAY.name == "gmcat-pay" else 26) * 3600   # GmCat Pay orders stay open 72 hours
         ids = [r[0] for r in con.execute("SELECT id FROM quotes WHERE status = 'open' AND created > ?", (since,))]
         oids = [r[0] for r in con.execute("SELECT id FROM orders WHERE status = 'open' AND created > ?", (since,))]
     for qid in ids:
@@ -825,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
         prem = s["premium"]
         out = {"premium": prem, "teaser": s["teaser"] == "1", "coins": [dict(id=c, **coins.COINS[c]) for c in coins.ORDER],
                "keep": list(KEEP), "inuse_days": INUSE_DAYS, "signed_in": bool(acct), "free": s["free"], "privacy": s["privacy"], "avatars": AVATARS, "max_items": MAX_ITEMS,
-               "gmgm_discount": int(float(s["gmgm_discount"] or 0))}
+               "gmgm_discount": gmgm_off(s), "pay": PAY.name}
         if prem != "off":
             can_pay = prem == "on" and PAY.ready()
             out.update(sign_in={"gmcat": bool(CONNECT), "email": bool(CONNECT), "wallet": bool(CONNECT)},
@@ -1245,15 +1265,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.error(400, "Choose what to buy.")
             if usd <= 0:
                 return self.error(503, "This doesn't have a price yet.")
-        order, why = PAY.create("tiny-" + acct["ref"], usd)
+        order, why = PAY.create("tiny-" + acct["ref"], usd, item="TinyADA " + ("Plus" if product == "plus" else "custom name @" + str(name)), return_url=LINK_BASE + "plus/")
         if not order:
             return self.error(503, why)
         opt = order["options"][0]
         with DB_LOCK, db() as con:
             con.execute("INSERT INTO quotes (id, ref, product, name, usd, amount, address, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (order["id"], acct["ref"], product, name, usd, int(opt["amount"]), opt["address"], now(), order["expires"]))
+                        (order["id"], acct["ref"], product, name, usd, int(opt["amount"] or 0), opt["address"], now(), order["expires"]))
             bump(con, "quotes")
-        self.send_json(201, {"id": order["id"], "product": product, "name": name, "usd": usd, "amount": int(opt["amount"]), "address": opt["address"],
+        self.send_json(201, {"id": order["id"], "product": product, "name": name, "usd": usd, "amount": int(opt["amount"] or 0), "address": opt["address"], "checkout_url": opt.get("checkout_url") or "",
                              "expires": order["expires"], "options": order["options"]})
 
     def buy_status(self, qid):
@@ -1290,7 +1310,7 @@ class Handler(BaseHTTPRequestHandler):
                             "usd": price(s, u["price"]) if u["price"] else None, "until": f.get(k) if f.get(k, 0) > now() else None})
             names = [dict(r) for r in con.execute("SELECT name, until FROM names WHERE owner = ?", ("link:" + row["code"],))] if mine else []
         self.send_json(200, {"open": True, "mode": s["privacy"], "can_buy": s["privacy"] == "on" and PAY.ready(), "owner": mine,
-                             "discount": int(float(s["gmgm_discount"] or 0)), "upgrades": out, "names": names,
+                             "discount": gmgm_off(s), "pay": PAY.name, "upgrades": out, "names": names,
                              "name_prices": {"3": price(s, "name_usd_3"), "4": price(s, "name_usd_4"), "5": price(s, "name_usd_5")},
                              "claimable": [it["address"] for it in json.loads(row["items"]) if self.claim_kind(it["address"])]})
 
@@ -1337,7 +1357,7 @@ class Handler(BaseHTTPRequestHandler):
             if usd <= 0:
                 return self.error(503, "This upgrade doesn't have a price yet.")
             code = row["code"]
-        order, why = PAY.create("tinylink-" + code.replace("@", ""), usd)
+        order, why = PAY.create("tinylink-" + code.replace("@", ""), usd, item="TinyADA: " + UPGRADES[up]["label"] + " (tiny.gmcat.io/" + code + ")", return_url=LINK_BASE + code)
         if not order:
             return self.error(503, why)
         with DB_LOCK, db() as con:
@@ -1649,7 +1669,7 @@ def main():
     threading.Thread(target=loop, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
-    print("GmCat TinyADA on 127.0.0.1:%d, data in %s, sign-in %s, $GMGM %s" % (PORT, DATA, "on" if CONNECT else "off", "on" if GMGM_SECRET else "off"), flush=True)
+    print("GmCat TinyADA on 127.0.0.1:%d, data in %s, sign-in %s, payments %s" % (PORT, DATA, "on" if CONNECT else "off", "GmCat Pay" if PAY.name == "gmcat-pay" else ("$GMGM (Drop)" if GMGM_SECRET else "off")), flush=True)
     srv.serve_forever()
 
 
