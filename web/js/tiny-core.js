@@ -90,7 +90,12 @@
   T.qrSvg = function (text) {
     if (!window.qrcode) return "";
     var q = qrcode(0, "M"); q.addData(text); q.make();
-    return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+    /* a real picture with its own white + black: browser night modes repaint SVG and CSS colors, which made the code dark on dark */
+    var n = q.getModuleCount(), cell = 8, quiet = 4, c = document.createElement("canvas"), x = c.getContext("2d"), r, k;
+    c.width = c.height = (n + 2 * quiet) * cell;
+    x.fillStyle = "#ffffff"; x.fillRect(0, 0, c.width, c.height); x.fillStyle = "#000000";
+    for (r = 0; r < n; r++) for (k = 0; k < n; k++) if (q.isDark(r, k)) x.fillRect((k + quiet) * cell, (r + quiet) * cell, cell, cell);
+    return '<img alt="QR code" style="display:block;width:100%;height:auto;border-radius:6px" src="' + c.toDataURL("image/png") + '">';
   };
   /* Draw a QR code onto a canvas. o: {text, fg, bg, logo (Image), caption, mark} */
   T.drawQr = function (canvas, o) {
